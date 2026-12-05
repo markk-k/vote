@@ -118,16 +118,19 @@
   if (!voterId || !/^[A-Za-z0-9_-]{8,64}$/.test(voterId)) { voterId = makeId(); store.setItem('mv_voter', voterId); }
 
   // 選択肢の並びを、端末と質問ごとに変える（同じ端末では読み込み直しても同じ並び）
+  // 「どれもピンとこない」「その他」のような選択肢は入れ替えずに、いつも最後に置く
+  var KEEP_LAST = /^(どれも|その他)/;
   function orderFor(options, seed) {
     var h = 2166136261;
     for (var i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
-    var arr = options.slice();
+    var last = options.filter(function (o) { return KEEP_LAST.test(o); });
+    var arr = options.filter(function (o) { return !KEEP_LAST.test(o); });
     for (var j = arr.length - 1; j > 0; j--) {
       h ^= h << 13; h ^= h >>> 17; h ^= h << 5;
       var r = (h >>> 0) % (j + 1);
       var t = arr[j]; arr[j] = arr[r]; arr[r] = t;
     }
-    return arr;
+    return arr.concat(last);
   }
 
   var current = null;      // 表示中の質問
