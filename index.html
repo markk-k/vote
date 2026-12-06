@@ -56,6 +56,7 @@
   }
   a.btn.main { background: var(--main); }
   a.link { display: inline-block; margin-top: 10px; font-size: 16px; color: var(--main); }
+  .poll + .poll { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--line); }
   .results { margin-top: 24px; }
   .results h2 { font-size: 14px; line-height: 1.5; margin: 0 0 10px; font-weight: 700; color: var(--sub); }
   .r-row { margin-bottom: 12px; }
@@ -152,12 +153,9 @@
     return arr.concat(last);
   }
 
-  var current = null;      // 表示中の質問
-  var currentKey = '';     // 質問と選択肢の中身（変わったら描き直す）
-  var closed = false;
-  var sending = false;
-  var statusEl = null;
-  var resultsEl = null;
+  // 受付中の質問は、表の上から順にすべて並べる。質問ごとに状態を持つ
+  var states = {};   // 質問の ID → { poll, key, el, statusEl, resultsEl, closed, sending }
+  var order = [];    // 画面に出している質問の ID の並び
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -186,48 +184,53 @@
       .then(ok, function () { ng(); });
   }
 
-  function setStatus(text, isError) {
-    if (!statusEl) return;
-    statusEl.textContent = text || '';
-    statusEl.className = 'status' + (isError ? ' error' : '');
+  function keyOf(p) { return JSON.stringify([p.id, p.question, p.description, p.options]); }
+
+  function setStatus(st, text, isError) {
+    if (!st || !st.statusEl) return;
+    st.statusEl.textContent = text || '';
+    st.statusEl.className = 'status' + (isError ? ' error' : '');
   }
 
-  function renderWait(text) {
-    current = null; currentKey = ''; statusEl = null; resultsEl = null;
+  function showWait() {
+    states = {}; order = [];
     app.innerHTML = '';
-    app.appendChild(el('p', 'wait', text));
+    app.appendChild(el('p', 'wait', '質問の受付を待っています'));
   }
 
-  function renderPoll(poll) {
-    current = poll; closed = false;
-    currentKey = JSON.stringify([poll.id, poll.question, poll.description, poll.options]);
-    app.innerHTML = '';
-    app.appendChild(el('h1', '', poll.question));
-    if (poll.description) app.appendChild(el('p', 'desc', poll.description));
+  function buildPoll(poll) {
+    var st = states[poll.id] || { sending: false };
+    st.poll = poll; st.key = keyOf(poll); st.closed = false;
+    var sec = el('section', 'poll');
+    sec.appendChild(el('h1', '', poll.question));
+    if (poll.description) sec.appendChild(el('p', 'desc', poll.description));
     var box = el('div', 'options');
     var chosen = store.getItem('mv_choice_' + poll.id);
     orderFor(poll.options, voterId + '|' + poll.id).forEach(function (opt) {
       var b = el('button', 'opt' + (opt === chosen ? ' selected' : ''), opt);
       b.type = 'button';
       b.setAttribute('data-option', opt);
-      b.addEventListener('click', function () { send(opt); });
+      b.addEventListener('click', function () { send(poll.id, opt); });
       box.appendChild(b);
     });
-    app.appendChild(box);
-    statusEl = el('div', 'status');
-    app.appendChild(statusEl);
-    resultsEl = el('div', 'results');
-    resultsEl.hidden = true;
-    app.appendChild(resultsEl);
-    if (chosen && poll.options.indexOf(chosen) >= 0) { setStatus('投票しました'); loadResults(); }
+    sec.appendChild(box);
+    st.statusEl = el('div', 'status');
+    sec.appendChild(st.statusEl);
+    st.resultsEl = el('div', 'results');
+    st.resultsEl.hidden = true;
+    sec.appendChild(st.resultsEl);
+    st.el = sec;
+    states[poll.id] = st;
+    if (chosen && poll.options.indexOf(chosen) >= 0) { setStatus(st, '投票しました'); loadResults(poll.id); }
   }
 
   // 票数（投票したあとと、締め切ったあとに出す）
-  function renderResults(data) {
-    if (!resultsEl || !current || !data || !data.poll || data.poll.id !== current.id || !data.results) return;
-    var chosen = store.getItem('mv_choice_' + current.id);
-    resultsEl.innerHTML = '';
-    resultsEl.appendChild(el('h2', '', '結果'));
+  function renderResults(id, data) {
+    var st = states[id];
+    if (!st || !st.resultsEl || !data || !data.poll || data.poll.id !== id || !data.results) return;
+    var chosen = store.getItem('mv_choice_' + id);
+    st.resultsEl.innerHTML = '';
+    st.resultsEl.appendChild(el('h2', '', '結果'));
     data.results.forEach(function (r) {
       var pct = data.total ? Math.round(r.count / data.total * 100) : 0;
       var row = el('div', 'r-row');
@@ -242,92 +245,109 @@
       fill.style.width = pct + '%';
       track.appendChild(fill);
       row.appendChild(track);
-      resultsEl.appendChild(row);
+      st.resultsEl.appendChild(row);
     });
     var total = el('p', 'r-total', '投票数');
     total.appendChild(el('b', '', String(data.total)));
-    resultsEl.appendChild(total);
-    resultsEl.hidden = false;
+    st.resultsEl.appendChild(total);
+    st.resultsEl.hidden = false;
   }
 
-  function loadResults() {
-    if (!current) return;
-    var id = current.id;
-    call('results', { poll: id }, function (data) {
-      if (current && current.id === id) renderResults(data);
-    }, function () {});
+  function loadResults(id) {
+    call('results', { poll: id }, function (data) { renderResults(id, data); }, function () {});
   }
 
-  function markSelected(opt) {
-    var buttons = app.querySelectorAll('button.opt');
+  function markSelected(st, opt) {
+    var buttons = st.el.querySelectorAll('button.opt');
     for (var i = 0; i < buttons.length; i++) {
       var on = buttons[i].getAttribute('data-option') === opt;
       buttons[i].className = 'opt' + (on ? ' selected' : '');
     }
   }
 
-  function setDisabled(flag) {
-    var buttons = app.querySelectorAll('button.opt');
+  function setDisabled(st, flag) {
+    var buttons = st.el.querySelectorAll('button.opt');
     for (var i = 0; i < buttons.length; i++) buttons[i].disabled = flag;
   }
 
-  function showClosed() {
-    closed = true;
-    setDisabled(true);
-    setStatus('締め切りました');
-    loadResults();
+  function showClosed(id) {
+    var st = states[id];
+    if (!st) return;
+    st.closed = true;
+    setDisabled(st, true);
+    setStatus(st, '締め切りました');
+    loadResults(id);
   }
 
-  function send(opt) {
-    if (!current || closed || sending) return;
-    var poll = current;
-    var before = store.getItem('mv_choice_' + poll.id);
-    sending = true;
-    markSelected(opt);
-    setStatus('送信中');
-    call('vote', { poll: poll.id, voter: voterId, choice: opt }, function (res) {
-      sending = false;
-      if (!current || current.id !== poll.id) return;
+  function send(id, opt) {
+    var st = states[id];
+    if (!st || st.closed || st.sending) return;
+    var before = store.getItem('mv_choice_' + id);
+    st.sending = true;
+    markSelected(st, opt);
+    setStatus(st, '送信中');
+    call('vote', { poll: id, voter: voterId, choice: opt }, function (res) {
+      st.sending = false;
+      if (states[id] !== st) return;
       if (res && res.ok) {
-        store.setItem('mv_choice_' + poll.id, opt);
-        setStatus('投票しました');
-        if (res.results) renderResults(res.results); else loadResults();
+        store.setItem('mv_choice_' + id, opt);
+        setStatus(st, '投票しました');
+        if (res.results) renderResults(id, res.results); else loadResults(id);
       } else if (res && res.reason === 'closed') {
-        markSelected(before);
-        showClosed();
+        markSelected(st, before);
+        showClosed(id);
       } else {
-        markSelected(before);
-        setStatus('送れませんでした。もう一度押してください', true);
+        markSelected(st, before);
+        setStatus(st, '送れませんでした。もう一度押してください', true);
       }
     }, function () {
-      sending = false;
-      if (!current || current.id !== poll.id) return;
-      markSelected(before);
-      setStatus('送れませんでした。もう一度押してください', true);
+      st.sending = false;
+      if (states[id] !== st) return;
+      markSelected(st, before);
+      setStatus(st, '送れませんでした。もう一度押してください', true);
     });
+  }
+
+  // 受付中の質問の一覧を、画面に合わせる
+  function sync(polls) {
+    var openIds = polls.map(function (p) { return p.id; });
+    order.forEach(function (id) {
+      if (states[id] && openIds.indexOf(id) < 0 && !states[id].closed) showClosed(id);   // 一覧から消えた質問は締切として残す
+    });
+    var changed = false;
+    polls.forEach(function (p) {
+      var st = states[p.id];
+      if (!st || st.key !== keyOf(p)) {
+        if (!(st && st.sending)) { buildPoll(p); changed = true; }
+      } else if (st.closed) {
+        // 締め切ったあと、同じ質問を受付中に戻したとき
+        st.closed = false;
+        setDisabled(st, false);
+        var mine = store.getItem('mv_choice_' + p.id);
+        setStatus(st, mine ? '投票しました' : '');
+        if (!mine && st.resultsEl) st.resultsEl.hidden = true;
+      } else if (store.getItem('mv_choice_' + p.id)) {
+        loadResults(p.id);   // 投票したあとは、票数を新しくし続ける
+      }
+    });
+    var next = openIds.slice();
+    order.forEach(function (id) { if (next.indexOf(id) < 0 && states[id]) next.push(id); });
+    if (changed || next.join('|') !== order.join('|')) {
+      app.innerHTML = '';
+      next.forEach(function (id) { app.appendChild(states[id].el); });
+      order = next;
+    }
   }
 
   function refresh() {
     if (document.hidden) { schedule(4000); return; }
     call('view', {}, function (view) {
-      if (view && view.open && view.poll) {
-        var key = JSON.stringify([view.poll.id, view.poll.question, view.poll.description, view.poll.options]);
-        if (key !== currentKey) {
-          if (!sending) renderPoll(view.poll);
-        } else if (closed) {
-          // 締め切ったあと、同じ質問を受付中に戻したとき
-          closed = false;
-          setDisabled(false);
-          var mine = store.getItem('mv_choice_' + current.id);
-          setStatus(mine ? '投票しました' : '');
-          if (!mine && resultsEl) resultsEl.hidden = true;
-        } else if (store.getItem('mv_choice_' + current.id)) {
-          loadResults();   // 投票したあとは、票数を新しくし続ける
-        }
-      } else if (current && !closed) {
-        showClosed();
-      } else if (!current) {
-        if (!app.querySelector('.wait') || app.textContent !== '質問の受付を待っています') renderWait('質問の受付を待っています');
+      var polls = (view && view.polls) ? view.polls : ((view && view.open && view.poll) ? [view.poll] : []);
+      if (!polls.length && !order.length) {
+        if (!app.querySelector('.wait') || app.textContent !== '質問の受付を待っています') showWait();
+      } else {
+        if (app.querySelector('.wait')) app.innerHTML = '';
+        sync(polls);
       }
       schedule(4000);
     }, function () { schedule(8000); });
