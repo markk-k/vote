@@ -38,6 +38,9 @@
   button.opt:disabled { cursor: default; }
   .status { min-height: 28px; margin-top: 16px; font-size: 16px; font-weight: 700; color: var(--main); }
   .status.error { color: var(--ink); font-weight: 400; }
+  .plan { margin: 0 0 24px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+  .plan h2 { font-size: 14px; line-height: 1.5; margin: 0 0 8px; font-weight: 700; color: var(--sub); }
+  .plan ol { margin: 0; padding-left: 1.4em; font-size: 16px; line-height: 1.9; }
   .lead { font-size: 17px; line-height: 1.8; margin: 0 0 24px; }
   .wait { padding: 48px 0; margin: 0; text-align: center; font-size: 18px; color: var(--sub); }
   .block { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line); }
@@ -69,6 +72,16 @@
 </head>
 <body>
 <main>
+  <section class="plan">
+    <h2>今後やっていくこと</h2>
+    <ol>
+      <li>必要なスキルを割り出す</li>
+      <li>プロジェクトの名称を決める</li>
+      <li>実行委員会の設立と参画要請</li>
+      <li>各自治体への提案</li>
+    </ol>
+  </section>
+
   <p class="lead">新しいプロジェクトを始めます。その名称を検討中です。</p>
   <section id="app"><p class="wait">読み込み中</p></section>
 
@@ -91,6 +104,12 @@
     <h2>アンケート</h2>
     <p class="name">省人化・省力化チャレンジプロジェクト 事後アンケート（学生向け）</p>
     <a class="btn main" href="https://forms.gle/KgGtZJg2YhTre4Q28" target="_blank" rel="noopener">アンケートに回答する</a>
+  </section>
+
+  <section class="block">
+    <p class="role">CM・MV大手プロダクションEPOCHの新事業</p>
+    <p class="name">AI×CreativeのSACと協業</p>
+    <a class="link" href="https://sac.epoch-inc.jp/" target="_blank" rel="noopener">sac.epoch-inc.jp</a>
   </section>
 </main>
 
